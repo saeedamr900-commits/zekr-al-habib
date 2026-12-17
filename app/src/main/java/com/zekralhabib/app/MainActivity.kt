@@ -8,8 +8,11 @@ import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
+import android.text.InputType
 import android.view.ViewGroup
 import android.widget.Button
+import android.widget.EditText
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 
@@ -37,6 +40,16 @@ class MainActivity : Activity() {
             setBackgroundColor(Color.BLACK)
         }
 
+        // اللوجو: حط صورتك باسم logo.png (أو logo.jpg) في app/src/main/res/drawable
+        val logoId = resources.getIdentifier("logo", "drawable", packageName)
+        if (logoId != 0) {
+            val logo = ImageView(this).apply {
+                setImageResource(logoId)
+                scaleType = ImageView.ScaleType.FIT_CENTER
+            }
+            layout.addView(logo, LinearLayout.LayoutParams(dp(130), dp(130)).apply { bottomMargin = dp(16) })
+        }
+
         val title = TextView(this).apply {
             text = "ذِكر الحبيب"
             textSize = 32f
@@ -55,13 +68,36 @@ class MainActivity : Activity() {
         layout.addView(subtitle, matchWrap())
 
         val interval = TextView(this).apply {
-            text = "التذكير كل 40 ثانية"
+            text = "صلِّ على النبي كل كام ثانية؟"
             textSize = 16f
             setTextColor(muted)
             gravity = Gravity.CENTER
-            setPadding(0, 8, 0, 24)
+            setPadding(0, 8, 0, 8)
         }
         layout.addView(interval, matchWrap())
+
+        val prefs = getSharedPreferences("dhikr", MODE_PRIVATE)
+        val secondsInput = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER
+            setText(prefs.getInt("seconds", DhikrService.DEFAULT_SECONDS).toString())
+            textSize = 24f
+            setTextColor(gold)
+            setHintTextColor(muted)
+            gravity = Gravity.CENTER
+            setSelectAllOnFocus(true)
+        }
+        layout.addView(secondsInput, LinearLayout.LayoutParams(dp(140), ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            bottomMargin = dp(8)
+        })
+
+        val limits = TextView(this).apply {
+            text = "من ${DhikrService.MIN_SECONDS} إلى ${DhikrService.MAX_SECONDS} ثانية"
+            textSize = 12f
+            setTextColor(muted)
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, 16)
+        }
+        layout.addView(limits, matchWrap())
 
         countText = TextView(this).apply {
             textSize = 42f
@@ -81,8 +117,13 @@ class MainActivity : Activity() {
                     checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                     requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 41)
                 }
+                val sec = (secondsInput.text.toString().toIntOrNull() ?: DhikrService.DEFAULT_SECONDS)
+                    .coerceIn(DhikrService.MIN_SECONDS, DhikrService.MAX_SECONDS)
+                secondsInput.setText(sec.toString())
+                prefs.edit().putInt("seconds", sec).apply()
                 val serviceIntent = Intent(this@MainActivity, DhikrService::class.java)
                     .setAction(DhikrService.ACTION_START)
+                    .putExtra(DhikrService.EXTRA_SECONDS, sec)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(serviceIntent)
                 else startService(serviceIntent)
             }
@@ -126,6 +167,8 @@ class MainActivity : Activity() {
     private fun stopDhikr() {
         stopService(Intent(this, DhikrService::class.java))
     }
+
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
     private fun matchWrap() = LinearLayout.LayoutParams(
         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT

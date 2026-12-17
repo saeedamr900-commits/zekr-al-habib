@@ -6,33 +6,35 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
+import android.media.AudioAttributes
+import android.media.MediaPlayer
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
-import android.speech.tts.TextToSpeech
-import java.util.Locale
 
-class DhikrService : Service(), TextToSpeech.OnInitListener {
+class DhikrService : Service() {
     private val handler = Handler(Looper.getMainLooper())
-    private var tts: TextToSpeech? = null
-    private var ready = false
+    private var player: MediaPlayer? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var running = false
+    private var intervalMs = DEFAULT_SECONDS * 1000L
 
     companion object {
         const val ACTION_START = "com.zekralhabib.app.START"
         const val ACTION_STOP = "com.zekralhabib.app.STOP"
+        const val EXTRA_SECONDS = "seconds"
+        const val MIN_SECONDS = 8      // الصوت مدته حوالي 7 ثواني
+        const val MAX_SECONDS = 3600
+        const val DEFAULT_SECONDS = 40
         private const val CHANNEL_ID = "dhikr_channel"
         private const val NOTIFICATION_ID = 40
-        private const val PHRASE = "اللهم صلِّ وسلِّم وبارك على نبينا محمد"
     }
 
     override fun onCreate() {
         super.onCreate()
         createNotificationChannel()
-        tts = TextToSpeech(this, this)
         val power = getSystemService(POWER_SERVICE) as PowerManager
         wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "ZekrAlHabib:DhikrWakeLock")
         wakeLock?.setReferenceCounted(false)
@@ -42,47 +44,58 @@ class DhikrService : Service(), TextToSpeech.OnInitListener {
         when (intent?.action) {
             ACTION_STOP -> stopDhikr()
             ACTION_START, null -> {
-                startForeground(NOTIFICATION_ID, buildNotification())
+                val prefs = getSharedPreferences("dhikr", MODE_PRIVATE)
+                val sec = (intent?.getIntExtra(EXTRA_SECONDS, -1)?.takeIf { it > 0 }
+                    ?: prefs.getInt("seconds", DEFAULT_SECONDS))
+                    .coerceIn(MIN_SECONDS, MAX_SECONDS)
+                intervalMs = sec * 1000L
+                startForeground(NOTIFICATION_ID, buildNotification(sec))
+                handler.removeCallbacks(tick)
                 if (!running) {
                     running = true
-                    try {
-                        wakeLock?.acquire(6 * 60 * 60 * 1000L)
-                    } catch (_: Exception) { }
-                    speakAndSchedule()
+                    try { wakeLock?.acquire(6 * 60 * 60 * 1000L) } catch (_: Exception) { }
                 }
+                playAndSchedule()
             }
         }
         return START_STICKY
     }
 
-    override fun onInit(status: Int) {
-        if (status == TextToSpeech.SUCCESS) {
-            val result = tts?.setLanguage(Locale("ar"))
-            ready = result != TextToSpeech.LANG_MISSING_DATA &&
-                    result != TextToSpeech.LANG_NOT_SUPPORTED
-            tts?.setSpeechRate(0.88f)
-            if (ready && running) speakAndSchedule()
-        }
-    }
-
-    private fun speakAndSchedule() {
+    private fun playAndSchedule() {
         if (!running) return
-        if (ready) {
-            tts?.speak(PHRASE, TextToSpeech.QUEUE_FLUSH, null, "dhikr_${System.currentTimeMillis()}")
-            val prefs = getSharedPreferences("dhikr", MODE_PRIVATE)
-            val count = prefs.getInt("count", 0) + 1
-            prefs.edit().putInt("count", count).apply()
-        }
+        playSound()
+        val prefs = getSharedPreferences("dhikr", MODE_PRIVATE)
+        prefs.edit().putInt("count", prefs.getInt("count", 0) + 1).apply()
         handler.removeCallbacks(tick)
-        handler.postDelayed(tick, 40_000L)
+        handler.postDelayed(tick, intervalMs)
     }
 
-    private val tick = Runnable { speakAndSchedule() }
+    private fun playSound() {
+        try {
+            player?.release()
+            player = MediaPlayer.create(this, R.raw.dhikr_audio)?.apply {
+                setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build()
+                )
+                setOnCompletionListener { mp ->
+                    mp.release()
+                    if (player === mp) player = null
+                }
+                start()
+            }
+        } catch (_: Exception) { }
+    }
+
+    private val tick = Runnable { playAndSchedule() }
 
     private fun stopDhikr() {
         running = false
         handler.removeCallbacks(tick)
-        try { tts?.stop() } catch (_: Exception) { }
+        try { player?.release() } catch (_: Exception) { }
+        player = null
         try { if (wakeLock?.isHeld == true) wakeLock?.release() } catch (_: Exception) { }
         stopForeground(true)
         stopSelf()
@@ -98,7 +111,7 @@ class DhikrService : Service(), TextToSpeech.OnInitListener {
         }
     }
 
-    private fun buildNotification(): Notification {
+    private fun buildNotification(seconds: Int): Notification {
         val stopIntent = Intent(this, DhikrService::class.java).setAction(ACTION_STOP)
         val stopPending = PendingIntent.getService(
             this, 2, stopIntent,
@@ -113,7 +126,7 @@ class DhikrService : Service(), TextToSpeech.OnInitListener {
         return builder
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
             .setContentTitle("ذِكر الحبيب")
-            .setContentText("التذكير بالصلاة على النبي يعمل كل 40 ثانية")
+            .setContentText("التذكير بالصلاة على النبي يعمل كل $seconds ثانية")
             .setOngoing(true)
             .addAction(android.R.drawable.ic_media_pause, "إيقاف", stopPending)
             .build()
@@ -123,9 +136,8 @@ class DhikrService : Service(), TextToSpeech.OnInitListener {
         running = false
         handler.removeCallbacks(tick)
         try { if (wakeLock?.isHeld == true) wakeLock?.release() } catch (_: Exception) { }
-        tts?.stop()
-        tts?.shutdown()
-        tts = null
+        try { player?.release() } catch (_: Exception) { }
+        player = null
         super.onDestroy()
     }
 
