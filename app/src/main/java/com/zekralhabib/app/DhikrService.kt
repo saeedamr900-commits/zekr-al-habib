@@ -49,6 +49,7 @@ class DhikrService : Service() {
                     ?: prefs.getInt("seconds", DEFAULT_SECONDS))
                     .coerceIn(MIN_SECONDS, MAX_SECONDS)
                 intervalMs = sec * 1000L
+                prefs.edit().putInt("seconds", sec).putBoolean("running", true).apply()
                 startForeground(NOTIFICATION_ID, buildNotification(sec))
                 handler.removeCallbacks(tick)
                 if (!running) {
@@ -92,6 +93,7 @@ class DhikrService : Service() {
     private val tick = Runnable { playAndSchedule() }
 
     private fun stopDhikr() {
+        getSharedPreferences("dhikr", MODE_PRIVATE).edit().putBoolean("running", false).apply()
         running = false
         handler.removeCallbacks(tick)
         try { player?.release() } catch (_: Exception) { }
@@ -133,6 +135,7 @@ class DhikrService : Service() {
     }
 
     override fun onDestroy() {
+        getSharedPreferences("dhikr", MODE_PRIVATE).edit().putBoolean("running", false).apply()
         running = false
         handler.removeCallbacks(tick)
         try { if (wakeLock?.isHeld == true) wakeLock?.release() } catch (_: Exception) { }
