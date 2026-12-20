@@ -11,7 +11,6 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
-import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -45,8 +44,6 @@ class MainActivity : Activity() {
     private lateinit var schedInfo: TextView
     private lateinit var volSeek: SeekBar
     private lateinit var volText: TextView
-    private var draggingVol = false
-    private val audio by lazy { getSystemService(AUDIO_SERVICE) as AudioManager }
 
     private val gold = Color.rgb(220, 183, 105)
     private val cream = Color.rgb(245, 238, 220)
@@ -67,7 +64,6 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         window.statusBarColor = Color.TRANSPARENT
         window.navigationBarColor = navyDark
-        volumeControlStream = AudioManager.STREAM_MUSIC
 
         if (intent?.action == DhikrService.ACTION_STOP) stopDhikr()
 
@@ -253,7 +249,6 @@ class MainActivity : Activity() {
         if (!::countText.isInitialized) return
         val p = prefs()
         countText.text = p.getInt("count", 0).toString()
-        syncVolume()
         val running = p.getBoolean("running", false)
         if (running) statusText.text = "●  شغّال الآن  •  كل ${p.getInt("seconds", DhikrService.DEFAULT_SECONDS)} ثانية"
         if (shownRunning == running) return
@@ -281,13 +276,11 @@ class MainActivity : Activity() {
         secondsInput.setSelection(secondsInput.text.length)
     }
 
-
-
-    // ------------------------------ مستوى الصوت -------------------------
+    // ------------------------------ مستوى صوت الذكر (مستقل عن الموبايل) -------------------------
 
     private fun buildVolumeCard(bold: Typeface): LinearLayout {
         val c = card()
-        c.addView(tv("مستوى الصوت", 16f, cream, bold), lp(bottom = 10))
+        c.addView(tv("مستوى صوت الذكر", 16f, cream, bold), lp(bottom = 10))
 
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -295,20 +288,18 @@ class MainActivity : Activity() {
             layoutDirection = View.LAYOUT_DIRECTION_LTR
         }
         volSeek = SeekBar(this).apply {
-            max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-            progress = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+            max = 100
+            progress = (prefs().getFloat("app_volume", 1f) * 100).toInt()
             progressTintList = ColorStateList.valueOf(gold)
             thumbTintList = ColorStateList.valueOf(gold)
             progressBackgroundTintList = ColorStateList.valueOf(Color.argb(70, 255, 255, 255))
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(sb: SeekBar, p: Int, fromUser: Boolean) {
-                    if (fromUser) {
-                        try { audio.setStreamVolume(AudioManager.STREAM_MUSIC, p, 0) } catch (_: Exception) { }
-                    }
+                    if (fromUser) prefs().edit().putFloat("app_volume", p / 100f).apply()
                     updateVolText()
                 }
-                override fun onStartTrackingTouch(sb: SeekBar) { draggingVol = true }
-                override fun onStopTrackingTouch(sb: SeekBar) { draggingVol = false }
+                override fun onStartTrackingTouch(sb: SeekBar) {}
+                override fun onStopTrackingTouch(sb: SeekBar) {}
             })
         }
         row.addView(tv("🔈", 20f, muted), LinearLayout.LayoutParams(
@@ -328,16 +319,7 @@ class MainActivity : Activity() {
 
     private fun updateVolText() {
         if (!::volText.isInitialized) return
-        val mx = volSeek.max.coerceAtLeast(1)
-        volText.text = "${volSeek.progress * 100 / mx}%  •  صوت الوسائط"
-    }
-
-    /** يخلي الشريط ماشي مع أزرار الصوت بتاعة الموبايل */
-    private fun syncVolume() {
-        if (!::volSeek.isInitialized || draggingVol) return
-        val v = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
-        if (volSeek.progress != v) volSeek.progress = v
-        updateVolText()
+        volText.text = "${volSeek.progress}%  •  صوت الذكر"
     }
 
     // ----------------------------- الجدول اليومي ------------------------
