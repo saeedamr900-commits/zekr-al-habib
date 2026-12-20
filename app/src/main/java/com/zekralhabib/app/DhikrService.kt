@@ -74,6 +74,9 @@ class DhikrService : Service() {
     private fun playSound() {
         try {
             player?.release()
+            // مستوى صوت الذكر المحفوظ من السلايدر (مستقل عن صوت الموبايل)
+            val vol = getSharedPreferences("dhikr", MODE_PRIVATE)
+                .getFloat("app_volume", 1f).coerceIn(0f, 1f)
             player = MediaPlayer.create(this, R.raw.dhikr_audio)?.apply {
                 setAudioAttributes(
                     AudioAttributes.Builder()
@@ -81,6 +84,7 @@ class DhikrService : Service() {
                         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                         .build()
                 )
+                setVolume(vol, vol)
                 setOnCompletionListener { mp ->
                     mp.release()
                     if (player === mp) player = null
