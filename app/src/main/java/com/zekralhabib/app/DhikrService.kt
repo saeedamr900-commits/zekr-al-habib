@@ -77,7 +77,9 @@ private val sounds = intArrayOf(R.raw.dhikr_audio, R.raw.dhikr_audio2)
             // مستوى صوت الذكر المحفوظ من السلايدر (مستقل عن صوت الموبايل)
             val vol = getSharedPreferences("dhikr", MODE_PRIVATE)
                 .getFloat("app_volume", 1f).coerceIn(0f, 1f)
-            player = MediaPlayer.create(this, R.raw.dhikr_audio)?.apply {
+       val resId = sounds[soundIndex % sounds.size]
+soundIndex++
+player = MediaPlayer.create(this, resId)?.apply {
                 setAudioAttributes(
                     AudioAttributes.Builder()
                         .setUsage(AudioAttributes.USAGE_MEDIA)
