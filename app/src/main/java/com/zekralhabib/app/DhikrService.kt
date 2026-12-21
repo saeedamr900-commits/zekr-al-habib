@@ -76,11 +76,19 @@ class DhikrService : Service() {
     private fun playSound() {
         try {
             player?.release()
+            val prefs = getSharedPreferences("dhikr", MODE_PRIVATE)
             // مستوى صوت الذكر المحفوظ من السلايدر (مستقل عن صوت الموبايل)
-            val vol = getSharedPreferences("dhikr", MODE_PRIVATE)
-                .getFloat("app_volume", 1f).coerceIn(0f, 1f)
-            val resId = sounds[soundIndex % sounds.size]
-            soundIndex++
+            val vol = prefs.getFloat("app_volume", 1f).coerceIn(0f, 1f)
+            // اختيار الصوت: 0 = مشاري، 1 = صلِّ على محمد، 2 = الاتنين بالتناوب
+            val resId = when (prefs.getInt("voice", 0)) {
+                0 -> R.raw.dhikr_audio
+                1 -> R.raw.dhikr_audio2
+                else -> {
+                    val r = sounds[soundIndex % sounds.size]
+                    soundIndex++
+                    r
+                }
+            }
             player = MediaPlayer.create(this, resId)?.apply {
                 setAudioAttributes(
                     AudioAttributes.Builder()
