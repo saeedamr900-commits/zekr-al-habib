@@ -19,8 +19,10 @@ class DhikrService : Service() {
     private var player: MediaPlayer? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var running = false
-private var soundIndex = 0
-private val sounds = intArrayOf(R.raw.dhikr_audio, R.raw.dhikr_audio2)
+    private var intervalMs = DEFAULT_SECONDS * 1000L
+    private var soundIndex = 0
+    private val sounds = intArrayOf(R.raw.dhikr_audio, R.raw.dhikr_audio2)
+
     companion object {
         const val ACTION_START = "com.zekralhabib.app.START"
         const val ACTION_STOP = "com.zekralhabib.app.STOP"
@@ -77,9 +79,9 @@ private val sounds = intArrayOf(R.raw.dhikr_audio, R.raw.dhikr_audio2)
             // مستوى صوت الذكر المحفوظ من السلايدر (مستقل عن صوت الموبايل)
             val vol = getSharedPreferences("dhikr", MODE_PRIVATE)
                 .getFloat("app_volume", 1f).coerceIn(0f, 1f)
-       val resId = sounds[soundIndex % sounds.size]
-soundIndex++
-player = MediaPlayer.create(this, resId)?.apply {
+            val resId = sounds[soundIndex % sounds.size]
+            soundIndex++
+            player = MediaPlayer.create(this, resId)?.apply {
                 setAudioAttributes(
                     AudioAttributes.Builder()
                         .setUsage(AudioAttributes.USAGE_MEDIA)
