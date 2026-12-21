@@ -44,6 +44,7 @@ class MainActivity : Activity() {
     private lateinit var schedInfo: TextView
     private lateinit var volSeek: SeekBar
     private lateinit var volText: TextView
+    private val voiceChips = ArrayList<TextView>()
 
     private val gold = Color.rgb(220, 183, 105)
     private val cream = Color.rgb(245, 238, 220)
@@ -184,6 +185,7 @@ class MainActivity : Activity() {
         }
         timeCard.addView(chips, lp())
         col.addView(timeCard, cardParams())
+        col.addView(buildVoiceCard(bold), cardParams())
         col.addView(buildVolumeCard(bold), cardParams())
         col.addView(buildScheduleCard(bold), cardParams())
 
@@ -274,6 +276,52 @@ class MainActivity : Activity() {
     private fun setSeconds(v: Int) {
         secondsInput.setText(v.coerceIn(DhikrService.MIN_SECONDS, DhikrService.MAX_SECONDS).toString())
         secondsInput.setSelection(secondsInput.text.length)
+    }
+
+    // ------------------------------ اختيار الصوت -------------------------
+
+    private fun buildVoiceCard(bold: Typeface): LinearLayout {
+        val c = card()
+        c.addView(tv("اختر الصوت", 16f, cream, bold), lp(bottom = 12))
+
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+        }
+        val labels = arrayOf("مشاري", "صلِّ على محمد", "الاتنين")
+        voiceChips.clear()
+        for (i in labels.indices) {
+            val chip = tv(labels[i], 13f, gold, bold).apply {
+                isClickable = true
+                setOnClickListener {
+                    prefs().edit().putInt("voice", i).apply()
+                    refreshVoice()
+                }
+            }
+            voiceChips.add(chip)
+            row.addView(chip, LinearLayout.LayoutParams(0, dp(52), 1f).apply {
+                rightMargin = dp(4); leftMargin = dp(4)
+            })
+        }
+        c.addView(row, lp())
+        c.addView(tv("التغيير بيظهر في التشغيلة الجاية", 12f, muted), lp(top = 8))
+        refreshVoice()
+        return c
+    }
+
+    private fun refreshVoice() {
+        val sel = prefs().getInt("voice", 0)
+        for (i in voiceChips.indices) {
+            val t = voiceChips[i]
+            if (i == sel) {
+                t.setTextColor(Color.rgb(20, 20, 20))
+                t.background = ripple(rounded(gold, 16), 16)
+            } else {
+                t.setTextColor(gold)
+                t.background = ripple(rounded(Color.TRANSPARENT, 16, Color.argb(110, 220, 183, 105), 1), 16)
+            }
+        }
     }
 
     // ------------------------------ مستوى صوت الذكر (مستقل عن الموبايل) -------------------------
@@ -466,4 +514,168 @@ class MainActivity : Activity() {
         setOnClickListener { onClick() }
         layoutParams = LinearLayout.LayoutParams(dp(56), dp(56))
     }
+}
+package com.zekralhabib.app
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Intent
+import android.media.AudioAttributes
+import android.media.MediaPlayer
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.os.PowerManager
+
+class DhikrService : Service() {
+    private val handler = Handler(Looper.getMainLooper())
+    private var player: MediaPlayer? = null
+    private var wakeLock: PowerManager.WakeLock? = null
+    private var running = false
+    private var intervalMs = DEFAULT_SECONDS * 1000L
+    private var soundIndex = 0
+    private val sounds = intArrayOf(R.raw.dhikr_audio, R.raw.dhikr_audio2)
+
+    companion object {
+        const val ACTION_START = "com.zekralhabib.app.START"
+        const val ACTION_STOP = "com.zekralhabib.app.STOP"
+        const val EXTRA_SECONDS = "seconds"
+        const val MIN_SECONDS = 8      // الصوت مدته حوالي 7 ثواني
+        const val MAX_SECONDS = 3600
+        const val DEFAULT_SECONDS = 40
+        private const val CHANNEL_ID = "dhikr_channel"
+        private const val NOTIFICATION_ID = 40
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        createNotificationChannel()
+        val power = getSystemService(POWER_SERVICE) as PowerManager
+        wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "ZekrAlHabib:DhikrWakeLock")
+        wakeLock?.setReferenceCounted(false)
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_STOP -> stopDhikr()
+            ACTION_START, null -> {
+                val prefs = getSharedPreferences("dhikr", MODE_PRIVATE)
+                val sec = (intent?.getIntExtra(EXTRA_SECONDS, -1)?.takeIf { it > 0 }
+                    ?: prefs.getInt("seconds", DEFAULT_SECONDS))
+                    .coerceIn(MIN_SECONDS, MAX_SECONDS)
+                intervalMs = sec * 1000L
+                prefs.edit().putInt("seconds", sec).putBoolean("running", true).apply()
+                startForeground(NOTIFICATION_ID, buildNotification(sec))
+                handler.removeCallbacks(tick)
+                if (!running) {
+                    running = true
+                    try { wakeLock?.acquire(6 * 60 * 60 * 1000L) } catch (_: Exception) { }
+                }
+                playAndSchedule()
+            }
+        }
+        return START_STICKY
+    }
+
+    private fun playAndSchedule() {
+        if (!running) return
+        playSound()
+        val prefs = getSharedPreferences("dhikr", MODE_PRIVATE)
+        prefs.edit().putInt("count", prefs.getInt("count", 0) + 1).apply()
+        handler.removeCallbacks(tick)
+        handler.postDelayed(tick, intervalMs)
+    }
+
+    private fun playSound() {
+        try {
+            player?.release()
+            val prefs = getSharedPreferences("dhikr", MODE_PRIVATE)
+            // مستوى صوت الذكر المحفوظ من السلايدر (مستقل عن صوت الموبايل)
+            val vol = prefs.getFloat("app_volume", 1f).coerceIn(0f, 1f)
+            // اختيار الصوت: 0 = مشاري، 1 = صلِّ على محمد، 2 = الاتنين بالتناوب
+            val resId = when (prefs.getInt("voice", 0)) {
+                0 -> R.raw.dhikr_audio
+                1 -> R.raw.dhikr_audio2
+                else -> {
+                    val r = sounds[soundIndex % sounds.size]
+                    soundIndex++
+                    r
+                }
+            }
+            player = MediaPlayer.create(this, resId)?.apply {
+                setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build()
+                )
+                setVolume(vol, vol)
+                setOnCompletionListener { mp ->
+                    mp.release()
+                    if (player === mp) player = null
+                }
+                start()
+            }
+        } catch (_: Exception) { }
+    }
+
+    private val tick = Runnable { playAndSchedule() }
+
+    private fun stopDhikr() {
+        getSharedPreferences("dhikr", MODE_PRIVATE).edit().putBoolean("running", false).apply()
+        running = false
+        handler.removeCallbacks(tick)
+        try { player?.release() } catch (_: Exception) { }
+        player = null
+        try { if (wakeLock?.isHeld == true) wakeLock?.release() } catch (_: Exception) { }
+        stopForeground(true)
+        stopSelf()
+    }
+
+    private fun createNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(
+                CHANNEL_ID, "تذكير ذكر الحبيب", NotificationManager.IMPORTANCE_LOW
+            ).apply { description = "إشعار استمرار الصلاة على النبي" }
+            (getSystemService(NOTIFICATION_SERVICE) as NotificationManager)
+                .createNotificationChannel(channel)
+        }
+    }
+
+    private fun buildNotification(seconds: Int): Notification {
+        val stopIntent = Intent(this, DhikrService::class.java).setAction(ACTION_STOP)
+        val stopPending = PendingIntent.getService(
+            this, 2, stopIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Notification.Builder(this, CHANNEL_ID)
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(this)
+        }
+        return builder
+            .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+            .setContentTitle("ذِكر الحبيب")
+            .setContentText("التذكير بالصلاة على النبي يعمل كل $seconds ثانية")
+            .setOngoing(true)
+            .addAction(android.R.drawable.ic_media_pause, "إيقاف", stopPending)
+            .build()
+    }
+
+    override fun onDestroy() {
+        getSharedPreferences("dhikr", MODE_PRIVATE).edit().putBoolean("running", false).apply()
+        running = false
+        handler.removeCallbacks(tick)
+        try { if (wakeLock?.isHeld == true) wakeLock?.release() } catch (_: Exception) { }
+        try { player?.release() } catch (_: Exception) { }
+        player = null
+        super.onDestroy()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
 }
