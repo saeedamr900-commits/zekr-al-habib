@@ -19,8 +19,8 @@ class DhikrService : Service() {
     private var player: MediaPlayer? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var running = false
-    private var intervalMs = DEFAULT_SECONDS * 1000L
-
+private var soundIndex = 0
+private val sounds = intArrayOf(R.raw.dhikr_audio, R.raw.dhikr_audio2)
     companion object {
         const val ACTION_START = "com.zekralhabib.app.START"
         const val ACTION_STOP = "com.zekralhabib.app.STOP"
