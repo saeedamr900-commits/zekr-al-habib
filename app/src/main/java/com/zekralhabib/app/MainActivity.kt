@@ -207,6 +207,49 @@ class MainActivity : Activity() {
         setContentView(root)
         refresh()
         refreshSched()
+        checkForUpdate()
+    }
+
+    // ------------------------------ التحديثات -------------------------
+
+    private fun checkForUpdate() {
+        Thread {
+            try {
+                val con = java.net.URL(
+                    "https://api.github.com/repos/saeedamr900-commits/zekr-al-habib/releases/latest"
+                ).openConnection() as java.net.HttpURLConnection
+                con.connectTimeout = 8000
+                con.readTimeout = 8000
+                val json = org.json.JSONObject(con.inputStream.bufferedReader().use { it.readText() })
+                val latest = json.getString("tag_name").removePrefix("v").toLongOrNull() ?: return@Thread
+
+                val info = packageManager.getPackageInfo(packageName, 0)
+                @Suppress("DEPRECATION")
+                val mine = if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else info.versionCode.toLong()
+                if (latest <= mine) return@Thread
+
+                var link = json.getString("html_url")
+                val assets = json.getJSONArray("assets")
+                for (i in 0 until assets.length()) {
+                    val a = assets.getJSONObject(i)
+                    if (a.getString("name").endsWith(".apk")) link = a.getString("browser_download_url")
+                }
+
+                ui.post {
+                    if (isFinishing || isDestroyed) return@post
+                    android.app.AlertDialog.Builder(this)
+                        .setTitle("فيه تحديث جديد")
+                        .setMessage("نزلت نسخة أحدث من ذِكر الحبيب. تحب تحملها؟")
+                        .setPositiveButton("تحميل") { _, _ ->
+                            try {
+                                startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(link)))
+                            } catch (_: Exception) { }
+                        }
+                        .setNegativeButton("بعدين", null)
+                        .show()
+                }
+            } catch (_: Exception) { }
+        }.start()
     }
 
     override fun onResume() {
