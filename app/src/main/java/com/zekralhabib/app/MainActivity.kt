@@ -184,6 +184,7 @@ class MainActivity : Activity() {
         }
         timeCard.addView(chips, lp())
         col.addView(timeCard, cardParams())
+        col.addView(buildVoiceCard(bold), cardParams())
         col.addView(buildVolumeCard(bold), cardParams())
         col.addView(buildScheduleCard(bold), cardParams())
 
@@ -274,6 +275,39 @@ class MainActivity : Activity() {
     private fun setSeconds(v: Int) {
         secondsInput.setText(v.coerceIn(DhikrService.MIN_SECONDS, DhikrService.MAX_SECONDS).toString())
         secondsInput.setSelection(secondsInput.text.length)
+    }
+
+    // ------------------------------ اختيار الصوت -------------------------
+
+    private fun buildVoiceCard(bold: Typeface): LinearLayout {
+        val c = card()
+        c.addView(tv("اختار الصوت", 16f, cream, bold), lp(bottom = 10))
+        val options = DhikrService.VOICES.mapIndexed { i, v -> i to v.first } +
+            (DhikrService.VOICE_ALL to "كل الأصوات بالتناوب")
+        val views = mutableListOf<Pair<Int, TextView>>()
+        fun paint() {
+            val cur = prefs().getInt("voice", 0)
+            for ((id, t) in views) {
+                val on = id == cur
+                t.setTextColor(if (on) Color.rgb(20, 20, 20) else gold)
+                t.background = ripple(rounded(if (on) gold else Color.TRANSPARENT, 20,
+                    Color.argb(110, 220, 183, 105), 1), 20)
+            }
+        }
+        for ((id, name) in options) {
+            val t = tv(name, 15f, gold, bold).apply {
+                isClickable = true
+                setOnClickListener {
+                    prefs().edit().putInt("voice", id).apply()
+                    paint()
+                }
+            }
+            views.add(id to t)
+            c.addView(t, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(44)).apply { topMargin = dp(6) })
+        }
+        paint()
+        return c
     }
 
     // ------------------------------ مستوى صوت الذكر (مستقل عن الموبايل) -------------------------

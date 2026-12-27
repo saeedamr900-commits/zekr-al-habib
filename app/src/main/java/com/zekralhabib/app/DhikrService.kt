@@ -21,9 +21,15 @@ class DhikrService : Service() {
     private var running = false
     private var intervalMs = DEFAULT_SECONDS * 1000L
     private var soundIndex = 0
-    private val sounds = intArrayOf(R.raw.dhikr_audio, R.raw.dhikr_audio2)
 
     companion object {
+        // لإضافة صوت جديد: حط الملف في res/raw وضيف سطر هنا
+        val VOICES = listOf(
+            "مشاري" to R.raw.dhikr_audio,
+            "صلِّ على محمد" to R.raw.dhikr_audio2
+        )
+        const val VOICE_ALL = -1  // كل الأصوات بالتناوب
+
         const val ACTION_START = "com.zekralhabib.app.START"
         const val ACTION_STOP = "com.zekralhabib.app.STOP"
         const val EXTRA_SECONDS = "seconds"
@@ -70,7 +76,8 @@ class DhikrService : Service() {
         val prefs = getSharedPreferences("dhikr", MODE_PRIVATE)
         prefs.edit().putInt("count", prefs.getInt("count", 0) + 1).apply()
         handler.removeCallbacks(tick)
-        handler.postDelayed(tick, intervalMs)
+        val soundMs = (player?.duration ?: 0).toLong()
+        handler.postDelayed(tick, maxOf(intervalMs, soundMs + 1000L))
     }
 
     private fun playSound() {
@@ -79,16 +86,9 @@ class DhikrService : Service() {
             val prefs = getSharedPreferences("dhikr", MODE_PRIVATE)
             // مستوى صوت الذكر المحفوظ من السلايدر (مستقل عن صوت الموبايل)
             val vol = prefs.getFloat("app_volume", 1f).coerceIn(0f, 1f)
-            // اختيار الصوت: 0 = مشاري، 1 = صلِّ على محمد، 2 = الاتنين بالتناوب
-            val resId = when (prefs.getInt("voice", 0)) {
-                0 -> R.raw.dhikr_audio
-                1 -> R.raw.dhikr_audio2
-                else -> {
-                    val r = sounds[soundIndex % sounds.size]
-                    soundIndex++
-                    r
-                }
-            }
+            val choice = prefs.getInt("voice", 0)
+            val resId = VOICES.getOrNull(choice)?.second
+                ?: VOICES[soundIndex++ % VOICES.size].second
             player = MediaPlayer.create(this, resId)?.apply {
                 setAudioAttributes(
                     AudioAttributes.Builder()
