@@ -17,6 +17,12 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Point update check to download repo
+        run: |
+          FILE=app/src/main/java/com/zekralhabib/app/MainActivity.kt
+          sed -i 's#saeedamr900-commits/zekr-al-habib/releases#saeedamr900-commits/zekr-download/releases#g' "$FILE"
+          grep -q "saeedamr900-commits/zekr-download/releases" "$FILE"
+
       - name: Set up Java
         uses: actions/setup-java@v4
         with:
@@ -52,9 +58,12 @@ jobs:
           path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
 
-      - name: Publish GitHub Release
+      - name: Publish to download repo
         uses: softprops/action-gh-release@v2
         with:
+          repository: saeedamr900-commits/zekr-download
+          token: ${{ secrets.DOWNLOAD_TOKEN }}
           tag_name: v${{ github.run_number }}
           name: ذكر الحبيب v${{ github.run_number }}
           files: app/build/outputs/apk/release/*.apk
+          fail_on_unmatched_files: true
